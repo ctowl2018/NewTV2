@@ -13,7 +13,8 @@ node_modules/
 !runtime/gradle.properties
 lib-*.aar
 /Release/
-/docs/
+/docs/*
+!/docs/img/
 
 AGENTS.md
 AGENTS.*.md
