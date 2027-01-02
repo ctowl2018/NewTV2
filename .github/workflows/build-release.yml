@@ -37,19 +37,43 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: Cache Android SDK & NDK
+        id: sdk-cache
+        uses: actions/cache@v4
+        with:
+          # 变更 sdkmanager 包版本时同步更新 key，避免使用旧 SDK/NDK
+          path: ~/android-sdk
+          key: android-sdk-37.0-bt37.0.0-ndk28.2.13676358-cmake3.22.1-v1
+
       - name: Set up Android SDK & packages
         run: |
           export ANDROID_HOME=$HOME/android-sdk
-          mkdir -p "$ANDROID_HOME/cmdline-tools"
-          curl -fsSL -o /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
-          unzip -q /tmp/cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"
-          mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+          if [ "${{ steps.sdk-cache.outputs.cache-hit }}" != "true" ]; then
+            mkdir -p "$ANDROID_HOME/cmdline-tools"
+            curl -fsSL -o /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+            unzip -q /tmp/cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"
+            mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+            export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+            yes | sdkmanager --licenses > /dev/null
+            sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+          fi
+          # 缓存命中也要注入 PATH 与环境变量，供 Prepare local.properties 使用
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           echo "$ANDROID_HOME/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
-          yes | sdkmanager --licenses > /dev/null
-          sdkmanager "platforms;android-37.0" "build-tools;37.0.0" "ndk;28.2.13676358" "cmake;3.22.1"
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          # 私有源码 checkout 到 source/，hashFiles 需带 source/ 前缀；
+          # 含 ~/.gradle/caches/build-cache-1，restore-keys 可跨构建脚本版本复用未变任务产物
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('source/**/*.gradle*', 'source/**/gradle-wrapper.properties', 'source/gradle.properties', 'source/gradle/libs.versions.toml', 'source/buildSrc/**') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
 
       - name: Prepare local.properties (signing + SDK)
         env:
